@@ -1,0 +1,1092 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Volumetry</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --edge: clamp(20px, 4vw, 90px);
+    --head: clamp(82px, 12.5dvh, 156px);
+    /* Keep the columns at their existing horizontal positions as the rows grow. */
+    --board-width: min(92vw, calc((100dvh - var(--head) - clamp(24px, 5dvh, 68px)) * 1.43));
+    --muted: #a4a4a4;
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    background: #000;
+    color: #f7f7f7;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 320px;
+    display: grid;
+    grid-template-rows: var(--head) 1fr;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:focus-visible { outline: 1px solid #fff; outline-offset: 3px; }
+  svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  header {
+    padding: 0 var(--edge);
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+  }
+  .brand {
+    font-weight: 600;
+    font-size: clamp(14px, 1.16vw, 21px);
+    letter-spacing: .24em;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(23px, min(2.12vw, 3.65dvh), 40px);
+    font-weight: 400;
+    letter-spacing: -.032em;
+    text-align: center;
+    line-height: 1.2;
+  }
+  .level {
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    margin-right: -.72em;
+    font-size: clamp(13px, 1vw, 18px);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .level span {
+    margin-right: .8em;
+    font-size: .86em;
+    letter-spacing: .16em;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .level button {
+    position: relative;
+    width: clamp(24px, 2.35vw, 44px);
+    height: 42px;
+    color: #919191;
+    transition: color .15s;
+  }
+  .level button[aria-pressed="true"] { color: #fff; cursor: default; }
+  .level button[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    box-sizing: border-box;
+    width: min(2em, 94%);
+    aspect-ratio: 1;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+  }
+  main {
+    --pad: clamp(15px, 2.4dvh, 32px);
+    position: relative;
+    grid-area: 2 / 1;
+    place-self: center;
+    width: var(--board-width);
+    height: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    isolation: isolate;
+    touch-action: none;
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .choice {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    touch-action: none;
+    cursor: grab;
+    text-align: left;
+  }
+  .choice.rotating { cursor: grabbing; }
+  .caption {
+    position: absolute;
+    left: var(--pad);
+    top: max(22px, var(--pad));
+    display: flex;
+    align-items: center;
+    gap: .75em;
+    font-size: clamp(13px, 1.52dvh, 18px);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .letter {
+    border: 2px solid #494949;
+    color: #c9c9c9;
+    width: 3em;
+    height: 3em;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    transition: border-color .16s, color .16s, background-color .16s;
+    font-weight: 500;
+  }
+  main[aria-busy="false"]:not(.revealed) .letter { pointer-events: auto; }
+  .value:empty, .symbol:empty { display: none; }
+  .value { font-size: 1.08em; letter-spacing: .01em; }
+  .stacked .value { position: absolute; top: calc(100% + .5em); left: 0; text-align: center; width: 3em; }
+  .symbol { font-size: 1.3em; line-height: 1; }
+  .winner .letter { color: #000; border-color: #fff; background: #fff; }
+  .winner .caption, .missed .caption, .missed .letter { color: white; }
+  .missed .letter { border-color: white; }
+  #next {
+    --gutter: calc((100vw - 100%) / 2);
+    --hit: 56px;
+    position: absolute;
+    top: calc(50dvh - var(--head));
+    /* Center in the right gutter, keeping the hit area inside narrow windows. */
+    right: max(calc((var(--hit) - var(--gutter)) / 2), calc(0px - var(--gutter)));
+    transform: translateY(-50%);
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: var(--hit);
+    height: var(--hit);
+    color: #ccc;
+    transition: color .18s;
+  }
+  #next svg { width: 32px; height: 40px; stroke-width: 3; }
+  #next:focus-visible { color: #fff; }
+  @media (hover: hover) {
+    main:not(.revealed) .letter:hover {
+      color: #fff;
+      border-color: #fff;
+      background: #171717;
+    }
+    .level button:enabled:hover, #next:hover { color: #fff; }
+  }
+  main:not(.revealed) .letter:focus-visible { color: #fff; border-color: #fff; }
+  main[aria-busy="true"] { cursor: progress; }
+  main[aria-busy="true"] .choice { pointer-events: none; }
+  main[aria-busy="true"] canvas { visibility: hidden; }
+  #error { position: absolute; inset: 0; background: #000; z-index: 1; display: grid; place-items: center; text-align: center; }
+  @media (max-aspect-ratio: 11/10), (max-width: 850px) and (min-height: 540px) {
+    :root { --head: clamp(102px, 16dvh, 170px); }
+    header { grid-template-columns: 1fr auto; grid-template-rows: 55% 45%; }
+    h1 { grid-column: 1/-1; grid-row: 2; font-size: clamp(21px, 5.45vw, 32px); }
+    main { --pad: clamp(10px, 2.2vw, 20px); width: 98vw; }
+    #next { --hit: 44px; }
+    .caption { font-size: clamp(12px, 2vw, 15px); }
+  }
+  @media (max-width: 560px), (min-width: 851px) and (max-width: 940px) {
+    .level span { display: none; }
+  }
+  @media (max-width: 560px) {
+    .brand { font-size: clamp(10px, 3vw, 14px); letter-spacing: .2em; }
+    .level button { width: min(7.5vw, 34px); }
+    .caption { gap: .52em; }
+  }
+  @media (max-height: 540px) and (orientation: landscape) {
+    :root { --head: 15dvh; --board-width: min(92vw, 110.11dvh); --edge: 3vw; }
+    .brand { font-size: 10px; letter-spacing: .15em; }
+    h1 { font-size: clamp(15px, 2.5vw, 22px); }
+    .level { font-size: 12px; }
+    .level span { display: none; }
+    .level button { width: min(3.9vw, 28px); height: 36px; }
+    main { --pad: 6px; }
+    .caption { font-size: 10px; gap: .5em; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">VOLUMETRY</div>
+  <h1 id="question" aria-live="polite">Which has the greatest volume?</h1>
+  <div class="level" role="group" aria-label="Difficulty">
+    <span>LEVEL</span>
+  </div>
+</header>
+<main aria-label="Solids">
+  <canvas aria-hidden="true"></canvas>
+  <div id="error" hidden role="alert"></div>
+  <button id="next" aria-label="Next round" hidden>
+    <svg viewBox="0 0 32 40" aria-hidden="true"><path d="M8 4l16 16-16 16"/></svg>
+  </button>
+</main>
+<script id="geometry" type="text/plain">
+"use strict";
+
+const TAU = Math.PI * 2;
+const random = (lo, hi) => lo + Math.random() * (hi - lo);
+const sign = () => Math.random() < .5 ? 1 : -1;
+const pick = items => items[Math.floor(Math.random() * items.length)];
+const families = ['fused', 'arc', 'star', 'fork'];
+const profiles = ['plane', 'taper', 'fold', 'scoop'];
+function shuffle(items) {
+  for (let i = items.length - 1; i > 0; --i) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
+// Each ellipsoid describes a region of one continuous solid.
+function makeParts(kind, detail) {
+  const parts = [];
+  const blend = random(.33, .45) - detail * .16;
+  function add(x, y, z, a, b, c, angle, k = blend) {
+    parts.push({x, y, z, a, b, c, cos: Math.cos(angle), sin: Math.sin(angle), k});
+  }
+  function arm(angle, distance, length, width, z) {
+    add(distance * Math.cos(angle), distance * Math.sin(angle), z,
+      length, width, width * random(.86, 1.36), angle + random(-.23, .23));
+  }
+
+  if (kind === 'fused') {
+    // Interlocking masses with different principal axes.
+    const skew = sign();
+    add(-.27 * skew, -.33, .02, random(.79, .99), .62, random(.56, .8), skew * random(-.46, .23));
+    add(.39 * skew, random(.2, .46), -.18, .79, random(.48, .64), .65, skew * random(.7, 1.5));
+    add(-.49 * skew, random(.35, .59), random(-.1, .34), random(.5, .65), .45, .54, random(-.7, .7));
+    arm(random(-.94, -.44) - (skew < 0 ? 1.7 : 0), .71, .59, random(.36, .51), .39);
+  } else if (kind === 'arc') {
+    // A thick, asymmetric hook. Its ends stay well apart.
+    const sweep = random(2.15, 3.27);
+    const radius = random(.73, .9);
+    const phase = random(0, TAU);
+    const count = Math.max(5 + Math.floor(detail * 3), 1 + Math.ceil(radius * sweep / .51));
+    for (let i = 0; i < count; ++i) {
+      const u = i / (count - 1);
+      const angle = (u - .5) * sweep;
+      const w = .38 + .1 * u + .08 * Math.cos(5.5 * u + phase) + (i === count - 1 ? .09 : 0);
+      add(radius * Math.cos(angle) - .45, radius * Math.sin(angle), .21 * Math.sin(4 * u + phase),
+        w * random(1.05, 1.35), w, w * random(1, 1.32), angle + Math.PI / 2, blend * .87);
+    }
+  } else if (kind === 'star') {
+    const arms = Math.floor(random(4, 5.85) + detail * 1.25);
+    const phase = random(0, TAU);
+    add(0, 0, 0, .74, .66, random(.55, .81), phase);
+    for (let i = 0; i < arms; i++) {
+      const angle = phase + TAU * i / arms + random(-.16, .16);
+      const width = random(.35, .51) - .06 * detail;
+      arm(angle, random(.67, .92), random(.54, .82), width, random(-.4, .4));
+    }
+  } else {
+    // A branching trunk, with one shorter and one longer branch.
+    add(.04, -.44, 0, random(.79, .97), random(.43, .6), random(.51, .67), random(1.14, 1.96));
+    add(0, .04, .02, .64, .61, .52, random(0, TAU));
+    arm(random(.18, .99), random(.72, .87), random(.7, .91), random(.37, .49), random(-.24, .26));
+    arm(random(2, 2.98), random(.62, .8), random(.52, .78), random(.36, .55), random(-.31, .29));
+    if (Math.random() < .34 + detail * .55) {
+      arm(random(3.38, 4.12), .69, .58, .38, .36);
+    }
+  }
+
+  // Smaller lobes grow from points just inside the parent surface.
+  const primary = parts.length;
+  const buds = Math.round(2 * detail + 12 * detail * detail);
+  for (let i = 0; i < buds; ++i) {
+    const secondary = i > 5 && Math.random() < .46;
+    const parent = secondary
+      ? parts[Math.floor(random(primary, parts.length))]
+      : parts[Math.floor(random(0, primary))];
+    const angle = random(0, TAU);
+    const dz = random(-.92, .92);
+    const span = Math.sqrt(1 - dz * dz);
+    const dx = Math.cos(angle) * span, dy = Math.sin(angle) * span;
+    const x = parent.x + .94 * (parent.a * dx * parent.cos - parent.b * dy * parent.sin);
+    const y = parent.y + .94 * (parent.a * dx * parent.sin + parent.b * dy * parent.cos);
+    const z = parent.z + .94 * parent.c * dz;
+    const r = secondary ? random(.135, .215) : random(.22, .37);
+    add(x, y, z, r * random(1.04, 1.48), r, r * random(.9, 1.35), angle, r * .68);
+  }
+  return parts;
+}
+
+// Polynomial smooth union of ellipsoid fields, evaluated only near each part.
+function sampleField(parts, step) {
+  const lower = [Infinity, Infinity, Infinity], upper = [-Infinity, -Infinity, -Infinity];
+  for (const p of parts) {
+    p.unit = Math.min(p.a, p.b, p.c);
+    const center = [p.x, p.y, p.z];
+    const radii = [Math.hypot(p.a * p.cos, p.b * p.sin),
+                   Math.hypot(p.a * p.sin, p.b * p.cos), p.c];
+    p.low = []; p.high = [];
+    for (let a = 0; a < 3; a++) {
+      const reach = radii[a] * (1 + p.k / p.unit);
+      p.low[a] = Math.floor((center[a] - reach) / step);
+      p.high[a] = Math.ceil((center[a] + reach) / step);
+      lower[a] = Math.min(lower[a], p.low[a] - 2);
+      upper[a] = Math.max(upper[a], p.high[a] + 2);
+    }
+  }
+  const [nx, ny, nz] = upper.map((v, i) => v - lower[i] + 1);
+  const field = new Float32Array(nx * ny * nz).fill(1);
+  for (const p of parts) {
+    const ia = 1 / p.a, ib = 1 / p.b, ic = 1 / p.c;
+    const blend = .25 / p.k;
+    for (let z = p.low[2]; z <= p.high[2]; z++) {
+      const dz = (z * step - p.z) * ic;
+      for (let y = p.low[1]; y <= p.high[1]; y++) {
+        const dy = y * step - p.y;
+        let at = ((z - lower[2]) * ny + y - lower[1]) * nx + p.low[0] - lower[0];
+        for (let x = p.low[0]; x <= p.high[0]; x++, at++) {
+          const dx = x * step - p.x;
+          const u = (dx * p.cos + dy * p.sin) * ia;
+          const v = (dy * p.cos - dx * p.sin) * ib;
+          const d = (Math.sqrt(u * u + v * v + dz * dz) - 1) * p.unit;
+          const old = field[at], h = Math.max(p.k - Math.abs(old - d), 0);
+          field[at] = Math.min(d, old) - h * h * blend;
+        }
+      }
+    }
+  }
+  return {field, nx, ny, nz, lower, step};
+}
+
+// Surface nets. A sign-changing cell has one shared vertex. A sign-changing
+// grid edge joins the four surrounding vertices into an outward-facing quad.
+function extractSurface({field, nx, ny, nz, lower, step}) {
+  const plane = nx * ny;
+  const strides = [1, nx, plane];
+  const corners = [0, 1, nx, nx+1, plane, plane+1, plane+nx, plane+nx+1];
+  const ids = new Int32Array(2 * plane);
+  const vertices = [], faces = [];
+  const samples = new Float32Array(8);
+  for (let z = 0; z < nz - 1; ++z) {
+    for (let y = 0; y < ny - 1; ++y) {
+      let at = z * plane + y * nx;
+      for (let x = 0; x < nx - 1; ++x, ++at) {
+        const inside = field[at] < 0;
+        if ((field[at+1] < 0) === inside && (field[at+nx] < 0) === inside &&
+            (field[at+nx+1] < 0) === inside && (field[at+plane] < 0) === inside &&
+            (field[at+plane+1] < 0) === inside && (field[at+plane+nx] < 0) === inside &&
+            (field[at+plane+nx+1] < 0) === inside) continue;
+
+        let mask = 0;
+        for (let i = 0; i < 8; ++i) {
+          samples[i] = field[at + corners[i]];
+          if (samples[i] < 0) mask |= 1 << i;
+        }
+        // Opposite isolated corners would pinch two patches into one vertex.
+        if (mask & 128) mask ^= 255;
+        if (mask === 126 || mask === 66 || mask === 36 || mask === 24) return null;
+        let sx = 0, sy = 0, sz = 0, count = 0;
+        for (let axis = 0; axis < 3; ++axis) {
+          const bit = 1 << axis;
+          for (let i = 0; i < 8; ++i) {
+            if (i & bit) continue;
+            const a = samples[i], b = samples[i + bit];
+            if ((a < 0) === (b < 0)) continue;
+            const t = a / (a - b);
+            sx += axis === 0 ? t : i & 1;
+            sy += axis === 1 ? t : (i >> 1) & 1;
+            sz += axis === 2 ? t : (i >> 2) & 1;
+            count++;
+          }
+        }
+        const v = vertices.length / 3;
+        ids[at % ids.length] = v;
+        vertices.push((x + lower[0] + sx / count) * step,
+                      (y + lower[1] + sy / count) * step,
+                      (z + lower[2] + sz / count) * step);
+        for (let axis = 0; axis < 3; ++axis) {
+          const j = (axis + 1) % 3, k = (axis + 2) % 3;
+          // A checkerboard face would create a non-manifold mesh edge.
+          if ((samples[1 << j] < 0) !== inside && (samples[1 << k] < 0) !== inside &&
+              (samples[(1 << j) | (1 << k)] < 0) === inside) return null;
+          if ((samples[1 << axis] < 0) === inside) continue;
+          const s = strides[inside ? j : k], t = strides[inside ? k : j];
+          const a = ids[(at - s) % ids.length];
+          const b = ids[(at - s - t) % ids.length];
+          const c = ids[(at - t) % ids.length];
+          faces.push(v, a, b, v, b, c);
+        }
+      }
+    }
+  }
+  // For a closed quad surface, V - E + F = V - F. Discard tunnels,
+  // disconnected pieces and enclosed inner surfaces.
+  const count = vertices.length / 3;
+  if (count - faces.length / 6 !== 2 || !connected(count, faces)) return null;
+  // Keep the all-ones index reserved for WebGL's primitive restart.
+  const IndexArray = count <= 65535 ? Uint16Array : Uint32Array;
+  return {positions: new Float32Array(vertices), indices: new IndexArray(faces)};
+}
+
+function connected(count, faces) {
+  const parent = new Int32Array(count).fill(-1);
+  function root(i) {
+    while (parent[i] >= 0) i = parent[i];
+    return i;
+  }
+  let groups = count;
+  for (let i = 0; i < faces.length; i += 3) {
+    let a = root(faces[i]);
+    for (let j = 1; j <= 2; j++) {
+      let b = root(faces[i+j]);
+      if (a === b) continue;
+      if (parent[a] > parent[b]) [a, b] = [b, a];
+      parent[a] += parent[b];
+      parent[b] = a;
+      groups--;
+    }
+  }
+  return groups === 1;
+}
+
+// Smooth the sampled surface along the four edges of each quad, ignoring
+// its arbitrary triangulation diagonal.
+function smoothMesh({positions: p, indices: f}) {
+  const sum = new Float32Array(p.length), degree = new Uint8Array(p.length / 3);
+  for (let pass = 0; pass < 3; ++pass) {
+    sum.fill(0);
+    degree.fill(0);
+    for (let i = 0; i < f.length; i += 6) {
+      include(f[i], f[i+1]);
+      include(f[i+1], f[i+2]);
+      include(f[i+2], f[i+5]);
+      include(f[i+5], f[i]);
+    }
+    for (let i = 0; i < p.length; i++) p[i] += .56 * (sum[i] / degree[Math.floor(i/3)] - p[i]);
+  }
+  function include(a, b) {
+    degree[a]++;
+    sum[a*3] += p[b*3];
+    sum[a*3+1] += p[b*3+1];
+    sum[a*3+2] += p[b*3+2];
+  }
+}
+
+// Shape the existing surface without new samples. Each profile is independent
+// of the underlying family. Apply the same map to the occlusion proxies.
+function sculpt(mesh, parts, detail) {
+  const profile = pick(profiles);
+  const fold = profile === 'fold';
+  const sx = fold ? random(1.02, 1.16) : random(.87, 1.13);
+  const sz = fold ? random(.53, .72) : random(.78, 1.25);
+  const twist = sign() * (fold ? random(.44, .68 + .14 * detail) : random(.12, .36 + .29 * detail));
+  const bend = sign() * random(.06, .18 + .09 * detail);
+  const lift = random(-.14, .14);
+  const taper = sign() * random(.36, .55);
+
+  // An oblique plane compresses the outer cap with a smooth, rounded shoulder.
+  // The slope stays positive even on the nearly flat part of the face.
+  let nx, ny, nz, cut, strength, softness;
+  if (profile === 'plane') {
+    const azimuth = random(0, TAU);
+    nz = random(.5, .88);
+    const side = Math.sqrt(1 - nz*nz);
+    nx = Math.cos(azimuth) * side;
+    ny = Math.sin(azimuth) * side;
+    let reach = 0;
+    for (const p of parts) {
+      const rx = p.a * (nx*p.cos + ny*p.sin);
+      const ry = p.b * (ny*p.cos - nx*p.sin);
+      const extent = Math.hypot(rx, ry, nz*p.c);
+      reach = Math.max(reach, nx*p.x + ny*p.y + nz*p.z + extent);
+    }
+    cut = reach * random(.32, .56);
+    strength = random(.76, .88);
+    softness = random(.09, .18) ** 2;
+  }
+  function press(d) {
+    return .5 * strength * (d + Math.sqrt(d*d + softness));
+  }
+
+  // Center the hollow on a broad lobe. Displace the whole depth column so
+  // the back follows the front and even a deep indentation stays solid.
+  let cx, cy, ix, iy, depth;
+  if (profile === 'scoop') {
+    const core = parts.reduce((a, b) => a.unit >= b.unit ? a : b);
+    cx = core.x + random(-.32, .32) * core.unit;
+    cy = core.y + random(-.32, .32) * core.unit;
+    ix = 1 / (core.unit * random(1.12, 1.64));
+    iy = 1 / (core.unit * random(1.12, 1.64));
+    depth = core.unit * random(.62, .94);
+  }
+
+  function deform(v, i, proxy) {
+    let x = v[i], y = v[i+1], z = v[i+2];
+    if (profile === 'plane') {
+      const d = nx*x + ny*y + nz*z - cut;
+      const shift = press(d);
+      x -= nx * shift;
+      y -= ny * shift;
+      z -= nz * shift;
+      if (proxy) v[i+3] -= press(d + v[i+3]) - shift;
+    } else if (profile === 'taper') {
+      const width = 1 + taper*y / Math.sqrt(1 + y*y);
+      x *= width;
+      z *= width;
+      if (proxy) v[i+3] *= Math.min(1, width);
+    } else if (profile === 'scoop') {
+      const dx = (x-cx)*ix, dy = (y-cy)*iy;
+      const f = 1 / (1 + dx*dx + dy*dy);
+      z -= depth * f*f;
+      if (proxy) v[i+3] *= 1 - .46 * f*f;
+    }
+    // Thin the section before twisting so the wide face turns with the fold.
+    x *= sx;
+    z *= sz;
+    const c = Math.cos(twist*y), s = Math.sin(twist*y);
+    const u = c*x - s*z + bend * y*y;
+    v[i] = u;
+    v[i+1] = y + lift * u*u;
+    v[i+2] = s*x + c*z;
+    if (proxy) v[i+3] *= Math.min(sx, sz, 1) * .96;
+  }
+  const p = mesh.positions;
+  for (let i = 0; i < p.length; i += 3) deform(p, i, false);
+  const balls = new Float32Array(4 * parts.length);
+  parts.forEach((part, i) => {
+    balls.set([part.x, part.y, part.z, part.unit], 4*i);
+    deform(balls, 4*i, true);
+  });
+  mesh.balls = balls;
+}
+
+// Integrate oriented tetrahedra on the same triangles that will be drawn.
+function measure({positions: p, indices: f}, normals) {
+  let sixV = 0, cx = 0, cy = 0, cz = 0;
+  for (let i = 0; i < f.length; i += 3) {
+    const a = 3*f[i], b = 3*f[i+1], c = 3*f[i+2];
+    const ux = p[b]-p[a], uy = p[b+1]-p[a+1], uz = p[b+2]-p[a+2];
+    const vx = p[c]-p[a], vy = p[c+1]-p[a+1], vz = p[c+2]-p[a+2];
+    const nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx;
+    const d = p[a]*nx + p[a+1]*ny + p[a+2]*nz;
+    sixV += d;
+    cx += d * (p[a] + p[b] + p[c]);
+    cy += d * (p[a+1] + p[b+1] + p[c+1]);
+    cz += d * (p[a+2] + p[b+2] + p[c+2]);
+    if (normals) {
+      for (let j = i; j < i+3; j++) {
+        const k = 3*f[j];
+        normals[k] += nx;
+        normals[k+1] += ny;
+        normals[k+2] += nz;
+      }
+    }
+  }
+  return {volume: Math.abs(sixV)/6, center: [cx/(4*sixV), cy/(4*sixV), cz/(4*sixV)]};
+}
+
+function makeSolid(detail, target, frameRadius) {
+  let kind = pick(families), oversized = 0;
+  for (let attempt = 0; attempt < 10 && oversized < 3; attempt++) {
+    // A very fine fold can land exactly between grid samples. Regenerate
+    // instead of closing it with an invisible cap.
+    const complexity = attempt < 6 ? detail : detail * .5;
+    const parts = makeParts(kind, complexity);
+    const mesh = extractSurface(sampleField(parts, .045 - .014 * detail));
+    if (!mesh) continue;
+    smoothMesh(mesh);
+    sculpt(mesh, parts, detail);
+    const solid = sizeSolid(mesh, target, frameRadius);
+    if (solid) return solid;
+    // Keep the sampled volume and all other solids when one shape is too long.
+    oversized++;
+    kind = pick(families);
+  }
+
+  // These two lobes fit even at the largest target volume (120 * 1.80).
+  const parts = [-.52, .52].map(x => ({
+    x, y: 0, z: 0, a: .74, b: .67, c: .63, cos: 1, sin: 0, k: .31
+  }));
+  const mesh = extractSurface(sampleField(parts, .04));
+  smoothMesh(mesh);
+  mesh.balls = new Float32Array(parts.flatMap(p => [p.x, p.y, p.z, p.unit]));
+  return sizeSolid(mesh, target, frameRadius);
+}
+
+function sizeSolid(mesh, target, frameRadius) {
+  const {volume, center} = measure(mesh);
+  const scale = Math.cbrt(target / volume);
+  const {positions: p, balls} = mesh;
+  const limit2 = frameRadius * frameRadius;
+  for (let i = 0; i < p.length; i += 3) {
+    p[i]   = (p[i] - center[0]) * scale;
+    p[i+1] = (p[i+1] - center[1]) * scale;
+    p[i+2] = (p[i+2] - center[2]) * scale;
+    // A vertex within this sphere stays inside the cell at every rotation.
+    if (p[i]**2 + p[i+1]**2 + p[i+2]**2 > limit2) return null;
+  }
+  for (let i = 0; i < balls.length; i += 4) {
+    for (let j = 0; j < 3; j++) balls[i+j] = (balls[i+j] - center[j]) * scale;
+    balls[i+3] *= scale;
+  }
+  mesh.normals = new Float32Array(p.length);
+  mesh.volume = measure(mesh, mesh.normals).volume;
+  return mesh;
+}
+
+function generateRound(ratio, detail, frameRadius) {
+  const smallest = random(80, 120), range = smallest * (ratio - 1);
+  // Two uniform cuts divide the free span symmetrically among the three gaps.
+  // Reserve the same minimum for each gap to avoid near-ties at easy levels.
+  const gap = .15, free = 1 - 3 * gap;
+  const u = Math.random(), v = Math.random();
+  const fractions = shuffle([0, gap + free * Math.min(u, v), 2 * gap + free * Math.max(u, v), 1]);
+  return fractions.map(f => makeSolid(detail, smallest + f * range, frameRadius));
+}
+
+self.onmessage = ({data: {level, ratio, detail, frameRadius}}) => {
+  const meshes = generateRound(ratio, detail, frameRadius);
+  const buffers = meshes.flatMap(m => [m.positions.buffer, m.normals.buffer, m.indices.buffer, m.balls.buffer]);
+  self.postMessage({level, meshes}, buffers);
+};
+</script>
+<script>
+"use strict";
+
+const board = document.querySelector('main');
+const canvas = document.querySelector('canvas');
+
+// Rotations are composed about screen axes, even after turning a solid over.
+function turn(q, x, y, z) {
+  const angle = Math.hypot(x, y, z);
+  if (!angle) return q;
+  const k = Math.sin(angle * .5) / angle;
+  x *= k; y *= k; z *= k;
+  const w = Math.cos(angle * .5);
+  const [a,b,c,d] = q;
+  const next = [w*a + x*d + y*c - z*b,
+                w*b + y*d + z*a - x*c,
+                w*c + z*d + x*b - y*a,
+                w*d - x*a - y*b - z*c];
+  const norm = Math.hypot(...next);
+  return next.map(v => v / norm);
+}
+
+function unitDirection(x, y, z) {
+  const length = Math.hypot(x, y, z);
+  return [x / length, y / length, z / length];
+}
+const keyLight = unitDirection(-.55, .79, .43);
+
+const vertexSource = `#version 300 es
+  layout(location = 0) in vec3 position;
+  layout(location = 1) in vec3 normal;
+  uniform vec4 rotation;
+  uniform vec2 center;
+  uniform vec3 scale;
+  uniform int ballCount;
+  uniform vec4 balls[24];
+  out vec3 worldNormal;
+  out vec2 visibility;
+
+  vec3 rotate(vec3 v, vec3 axis) {
+    vec3 t = 2.0 * cross(axis, v);
+    return v + rotation.w * t + cross(axis, t);
+  }
+
+  uniform vec3 key;
+  void main() {
+    vec3 p = rotate(position, rotation.xyz);
+    vec3 n = normalize(normal);
+    gl_Position = vec4(center + scale.xy * p.xy, -scale.z * p.z, 1.0);
+    worldNormal = rotate(n, rotation.xyz);
+    // Work in model space so the occluders never need individual rotations.
+    vec3 localKey = rotate(key, -rotation.xyz);
+    float ambientBlock = 0.0, keyBlock = 0.0;
+    for (int i = 0; i < ballCount; ++i) {
+      vec3 delta = balls[i].xyz - position;
+      float invDist = inversesqrt(max(0.00001, dot(delta, delta)));
+      vec3 dir = delta * invDist;
+      float r = min(1.0, balls[i].w * invDist);
+      float area = r*r * max(0.0, dot(n, dir) + 0.32 * r);
+      ambientBlock += area;
+      float alignment = max(0.0, dot(dir, localKey));
+      keyBlock += area * alignment * alignment;
+    }
+    visibility = vec2(1.0 / (1.0 + 1.65 * ambientBlock), exp(-3.2 * keyBlock));
+  }
+`;
+
+const fragmentSource = `#version 300 es
+  precision highp float;
+  in vec3 worldNormal;
+  in vec2 visibility;
+  uniform vec3 key;
+  out vec4 color;
+
+  void main() {
+    vec3 n = normalize(worldNormal);
+    float openSky = visibility.x;
+    float lit = visibility.y;
+    // Broad diffuse light with a soft transition into shadow. A little
+    // bounced light keeps the deepest folds visible against the black field.
+    float d = dot(n, key);
+    float diffuse = 0.5 * (d + sqrt(d*d + 0.16));
+    float fill = 0.135 + 0.045 * n.y + 0.055 * max(n.z, 0.0);
+    float light = 0.035 + fill * openSky
+                + 0.65 * diffuse * mix(0.18, 1.0, lit) * mix(0.4, 1.0, openSky);
+    // Deepen shadows gradually while leaving the lit white surfaces intact.
+    light *= mix(0.75, 1.0, smoothstep(0.08, 0.55, light));
+    float srgb = pow(light, 1.0 / 2.2);
+    float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.005838))));
+    color = vec4(vec3(srgb + (grain - 0.5) / 255.0), 1.0);
+  }
+`;
+
+// One model-space radius for all rounds and levels, independent of the meshes.
+const frameRadius = 6.5;
+const radiusFraction = .49;
+const ALL_CELLS = 0b1111;
+
+function createRenderer(gl) {
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE);
+  gl.disable(gl.BLEND);
+  gl.clearColor(0, 0, 0, 1);
+  const uniform = name => gl.getUniformLocation(program, name);
+  gl.uniform3fv(uniform('key'), keyLight);
+  const center = uniform('center'), scale = uniform('scale'), rotation = uniform('rotation');
+  const balls = uniform('balls[0]'), ballCount = uniform('ballCount');
+  const buffers = Array.from({length: 4}, () => ({
+    vao: gl.createVertexArray(), positions: gl.createBuffer(),
+    normals: gl.createBuffer(), indices: gl.createBuffer()
+  }));
+  let solids = [], inset = 0, lastWidth = 0, lastHeight = 0;
+
+  function upload(meshes) {
+    solids = meshes;
+    solids.forEach((s, i) => {
+      const b = buffers[i];
+      gl.bindVertexArray(b.vao);
+      function attribute(id, buffer, data) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(id);
+        gl.vertexAttribPointer(id, 3, gl.FLOAT, false, 0, 0);
+      }
+      attribute(0, b.positions, s.positions);
+      attribute(1, b.normals, s.normals);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.indices);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.indices, gl.STATIC_DRAW);
+    });
+  }
+
+  function draw(mask) {
+    const width = board.clientWidth, height = board.clientHeight;
+    if (!width || !height || gl.isContextLost()) return;
+    const dpr = Math.min(2.5, Math.max(1.5, window.devicePixelRatio || 1), 4096 / Math.max(width, height));
+    const w = Math.round(width * dpr), h = Math.round(height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      mask = ALL_CELLS;
+    }
+    if (width !== lastWidth || height !== lastHeight) {
+      lastWidth = width;
+      lastHeight = height;
+      inset = captionInset();
+      mask = ALL_CELLS;
+    }
+    const partial = mask !== ALL_CELLS;
+    const clear = gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT;
+    const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight;
+    const midX = bw >> 1, midY = bh >> 1;
+    if (partial) gl.enable(gl.SCISSOR_TEST);
+    else gl.clear(clear);
+    // Shared orthographic scale in pixels per model unit.
+    const diameter = Math.min(width * .5, height * .5 - inset);
+    const pixels = radiusFraction * diameter / frameRadius;
+    gl.uniform3f(scale, 2 * pixels / width, 2 * pixels / height, .95 / frameRadius);
+    for (let i = 0; i < solids.length; ++i) {
+      if (!(mask & (1 << i))) continue;
+      const s = solids[i];
+      if (partial) {
+        // WebGL starts at bottom left. Adjacent cells share the same split
+        // pixel even when the drawing buffer has an odd width or height.
+        const right = i % 2, top = i < 2;
+        gl.scissor(right ? midX : 0, top ? midY : 0,
+          right ? bw - midX : midX, top ? bh - midY : midY);
+        gl.clear(clear);
+      }
+      gl.bindVertexArray(buffers[i].vao);
+      gl.uniform2f(center, i % 2 ? .5 : -.5, (i < 2 ? .5 : -.5) - inset / height);
+      gl.uniform4fv(rotation, s.rotation);
+      gl.uniform1i(ballCount, s.balls.length / 4);
+      gl.uniform4fv(balls, s.balls);
+      const indexType = s.indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
+      gl.drawElements(gl.TRIANGLES, s.indices.length, indexType, 0);
+    }
+    if (partial) gl.disable(gl.SCISSOR_TEST);
+  }
+  return {upload, draw};
+}
+
+const question = document.querySelector('#question');
+const promptText = question.textContent;
+const nextButton = document.querySelector('#next');
+const levelPicker = document.querySelector('.level');
+const letters = ['A', 'B', 'C', 'D'];
+let renderer, generator, frame = 0, dirtyCells = 0;
+// Each level owns one round. The mesh objects also hold their current rotations.
+const ratios = [1.80, 1.50, 1.30, 1.20, 1.10];
+const rounds = ratios.map((ratio, level) => ({
+  level, ratio, detail: level / (ratios.length - 1),
+  solids: [], answer: null, pending: false
+}));
+const levelStorageKey = 'volumetry.level';
+function initialRound() {
+  try {
+    const saved = Number(localStorage.getItem(levelStorageKey));
+    if (Number.isInteger(saved) && saved >= 1 && saved <= rounds.length) return rounds[saved - 1];
+  } catch {
+    // Local storage can be unavailable for a locally opened file.
+  }
+  return rounds[0];
+}
+let round = initialRound();
+const levelButtons = rounds.map((state, i) => {
+  const button = document.createElement('button');
+  button.textContent = String(i + 1);
+  button.setAttribute('aria-label', 'Level ' + (i + 1));
+  button.addEventListener('click', () => {
+    if (round !== state) selectLevel(state);
+  });
+  return levelPicker.appendChild(button);
+});
+
+function redraw(mask = ALL_CELLS) {
+  dirtyCells |= mask;
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    const mask = dirtyCells;
+    dirtyCells = 0;
+    if (!round.pending) renderer.draw(mask);
+  });
+}
+
+// Keep exactly the same framing before and after the measurements appear.
+// On narrow screens the caption sits above the rotation area.
+function captionInset() {
+  const w = board.clientWidth / 2, h = board.clientHeight / 2;
+  const stacked = w >= 1.25 * h;
+  board.classList.toggle('stacked', stacked);
+  const label = choices[0].cell.querySelector('.caption');
+  const style = getComputedStyle(label);
+  const em = parseFloat(style.fontSize);
+  const bottom = label.offsetTop + label.offsetHeight + 4;
+  const toCenter = w/2 - parseFloat(style.left);
+  const dx = Math.max(0, toCenter - (stacked ? 5.2 : 9) * em);
+  // The number below the letter is narrower than the letter and result mark.
+  const valueDx = Math.max(0, toCenter - 3.25 * em);
+  const valueBottom = bottom + (stacked ? 1.9 * em : 0);
+  for (let inset = 0; inset < valueBottom; inset += 2) {
+    const cy = (h + inset)/2;
+    const radius = radiusFraction * Math.min(w, h - inset);
+    if (Math.hypot(dx, Math.max(0, cy - bottom)) < radius) continue;
+    if (!stacked || Math.hypot(valueDx, Math.max(0, cy - valueBottom)) >= radius) return inset;
+  }
+  return valueBottom;
+}
+
+function reveal(index) {
+  if (!round.solids.length || round.answer !== null) return;
+  round.answer = index;
+  displayAnswer();
+}
+
+function displayAnswer() {
+  const index = round.answer;
+  const answered = index !== null;
+  const volumes = round.solids.map(s => s.volume);
+  const winner = answered ? volumes.indexOf(Math.max(...volumes)) : -1;
+  board.classList.toggle('revealed', answered);
+  nextButton.hidden = !answered;
+  choices.forEach(({cell, button}, i) => {
+    const value = answered ? volumes[i].toFixed(1) : '';
+    const correct = i === winner, missed = i === index && !correct;
+    cell.classList.toggle('winner', correct);
+    cell.classList.toggle('missed', missed);
+    cell.querySelector('.value').textContent = value;
+    cell.querySelector('.symbol').textContent = correct ? '✓' : missed ? '×' : '';
+    button.setAttribute('aria-disabled', String(answered || round.pending));
+    button.setAttribute('aria-label', answered
+      ? letters[i] + ', ' + value + (i === index ? ', your choice' : '') + (correct ? ', largest' : '')
+      : 'Select solid ' + letters[i]);
+  });
+  if (!answered) question.textContent = promptText;
+  else if (winner === index) question.textContent = 'Correct! ' + letters[winner] + ' is the largest.';
+  else question.textContent = letters[winner] + ' has the greatest volume.';
+}
+
+function bindChoice(letter, index) {
+  const cell = document.createElement('div');
+  cell.className = 'choice';
+  cell.innerHTML = '<span class="caption"><button class="letter">' + letter +
+    '</button><span class="value"></span><span class="symbol"></span></span>';
+  board.insertBefore(cell, nextButton);
+  const button = cell.querySelector('.letter');
+  button.setAttribute('aria-keyshortcuts', letter);
+  button.addEventListener('click', () => reveal(index));
+
+  let drag = null;
+  cell.addEventListener('pointerdown', e => {
+    if (e.target !== cell || !round.solids.length || e.button !== 0 || !e.isPrimary) return;
+    cell.setPointerCapture(e.pointerId);
+    cell.classList.add('rotating');
+    drag = {
+      id: e.pointerId, solid: round.solids[index], x: e.clientX, y: e.clientY,
+      speed: 4.3 / Math.min(cell.clientHeight, cell.clientWidth)
+    };
+  });
+  cell.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id || drag.solid !== round.solids[index]) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!dx && !dy) return;
+    drag.solid.rotation = turn(drag.solid.rotation, dy*drag.speed, dx*drag.speed, 0);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    redraw(1 << index);
+  });
+  function stopRotation(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    cell.classList.remove('rotating');
+  }
+  cell.addEventListener('pointerup', stopRotation);
+  cell.addEventListener('pointercancel', stopRotation);
+  cell.addEventListener('lostpointercapture', stopRotation);
+  button.addEventListener('keydown', e => {
+    if (!round.solids.length) return;
+    const dx = (e.key === 'ArrowRight') - (e.key === 'ArrowLeft');
+    const dy = (e.key === 'ArrowDown') - (e.key === 'ArrowUp');
+    if (!dx && !dy) return;
+    e.preventDefault();
+    const s = round.solids[index];
+    s.rotation = turn(s.rotation, dy * .13, dx * .13, 0);
+    redraw(1 << index);
+  });
+  return {cell, button};
+}
+const choices = letters.map(bindChoice);
+
+function selectLevel(state) {
+  if (state !== round) {
+    try {
+      localStorage.setItem(levelStorageKey, String(state.level + 1));
+    } catch {
+      // Keep level switching available even when storage is blocked.
+    }
+  }
+  round = state;
+  levelButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === round.level)));
+  if (!round.solids.length && !round.pending) newRound();
+  else displayRound();
+}
+
+function newRound() {
+  if (round.pending) return;
+  round.pending = true;
+  round.solids = [];
+  round.answer = null;
+  displayRound();
+  const {level, ratio, detail} = round;
+  generator.postMessage({level, ratio, detail, frameRadius});
+}
+
+function displayRound() {
+  board.setAttribute('aria-busy', String(round.pending));
+  displayAnswer();
+  if (round.pending) return;
+  renderer.upload(round.solids);
+  redraw();
+}
+
+function receiveRound({data: {level, meshes}}) {
+  for (const s of meshes) {
+    const roll = Math.random() * Math.PI * 2;
+    const tilt = Math.random() * Math.PI * 2, angle = .18 + Math.random() * .52;
+    s.rotation = turn(turn([0,0,0,1], 0, 0, roll),
+      angle * Math.cos(tilt), angle * Math.sin(tilt), 0);
+  }
+  const state = rounds[level];
+  state.solids = meshes;
+  state.pending = false;
+  if (state === round) displayRound();
+}
+
+function showError(message) {
+  const box = document.querySelector('#error');
+  box.textContent = message;
+  box.hidden = false;
+  board.removeAttribute('aria-busy');
+  nextButton.hidden = true;
+  levelButtons.forEach(button => button.disabled = true);
+}
+
+function start() {
+  // Keep the other three cells intact when only one solid turns.
+  const gl = canvas.getContext('webgl2', {
+    alpha: false, antialias: true, depth: true, preserveDrawingBuffer: true
+  });
+  if (!gl) {
+    showError('Volumetry requires WebGL 2. Enable hardware acceleration and reload.');
+    return;
+  }
+  renderer = createRenderer(gl);
+  canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+  canvas.addEventListener('webglcontextrestored', () => {
+    renderer = createRenderer(gl);
+    if (round.solids.length) renderer.upload(round.solids);
+    redraw();
+  });
+  const source = document.querySelector('#geometry').textContent;
+  const url = URL.createObjectURL(new Blob([source], {type: 'text/javascript'}));
+  generator = new Worker(url);
+  URL.revokeObjectURL(url);
+  generator.onmessage = receiveRound;
+  generator.onerror = () => showError('Unable to generate solids. Reload to try again.');
+  nextButton.onclick = newRound;
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || round.pending) return;
+    const key = e.key.toUpperCase();
+    if (letters.includes(key)) reveal(letters.indexOf(key));
+    if (round.answer !== null && (e.key === 'Enter' || e.key === ' ') &&
+        !levelPicker.contains(e.target)) {
+      e.preventDefault();
+      newRound();
+    }
+  });
+  new ResizeObserver(() => redraw()).observe(board);
+  selectLevel(round);
+}
+try {
+  start();
+} catch (error) {
+  console.error(error);
+  showError('Unable to start the 3D view. Reload to try again.');
+}
+</script>
+</body>
+</html>
