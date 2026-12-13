@@ -144,10 +144,9 @@
     font-weight: 500;
   }
   main[aria-busy="false"]:not(.revealed) .letter { pointer-events: auto; }
-  .value:empty, .symbol:empty { display: none; }
+  .value:empty { display: none; }
   .value { font-size: 1.08em; letter-spacing: .01em; }
   .stacked .value { position: absolute; top: calc(100% + .5em); left: 0; text-align: center; width: 3em; }
-  .symbol { font-size: 1.3em; line-height: 1; }
   .winner .letter { color: #000; border-color: #fff; background: #fff; }
   .winner .caption, .missed .caption, .missed .letter { color: white; }
   .missed .letter { border-color: white; }
@@ -1292,7 +1291,7 @@ function captionInset() {
   const bottom = label.offsetTop + label.offsetHeight + 4;
   const toCenter = w/2 - parseFloat(style.left);
   const dx = Math.max(0, toCenter - (stacked ? 5.2 : 9) * em);
-  // The number below the letter is narrower than the letter and result mark.
+  // Reserve space for the volume below the letter in the stacked layout.
   const valueDx = Math.max(0, toCenter - 3.25 * em);
   const valueBottom = bottom + (stacked ? 1.9 * em : 0);
   for (let inset = 0; inset < valueBottom; inset += 2) {
@@ -1323,7 +1322,6 @@ function displayAnswer() {
     cell.classList.toggle('winner', correct);
     cell.classList.toggle('missed', missed);
     cell.querySelector('.value').textContent = value;
-    cell.querySelector('.symbol').textContent = correct ? '✓' : missed ? '×' : '';
     button.setAttribute('aria-disabled', String(answered || round.pending));
     button.setAttribute('aria-label', answered
       ? letters[i] + ', ' + value + (i === index ? ', your choice' : '') + (correct ? ', largest' : '')
@@ -1338,7 +1336,7 @@ function bindChoice(letter, index) {
   const cell = document.createElement('div');
   cell.className = 'choice';
   cell.innerHTML = '<span class="caption"><button class="letter">' + letter +
-    '</button><span class="value"></span><span class="symbol"></span></span>';
+    '</button><span class="value"></span></span>';
   board.insertBefore(cell, nextButton);
   const button = cell.querySelector('.letter');
   button.setAttribute('aria-keyshortcuts', letter);
